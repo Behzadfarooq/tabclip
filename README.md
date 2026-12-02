@@ -14,7 +14,8 @@ No app is installed on the device, and the server file is deleted from it once c
 - macOS with the Xcode command line tools (`swiftc`)
 - adb (Android platform-tools); the default path is `~/Library/Android/sdk/platform-tools/adb`, or set `ADB`
 - USB debugging turned on in the device's developer options
-- `scrcpy-server` v5.0.1 from [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0), downloaded below, not included here
+- `scrcpy-server` exactly v5.0.1 from [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0), downloaded below, not included here; the bridge asks for that version and the server refuses any other
+- This folder at `~/.local/share/tabclip`: the script and the bridge both use that path
 
 ## Install
 
@@ -29,8 +30,8 @@ ln -s ~/.local/share/tabclip/tabclip ~/.local/bin/tabclip   # any folder on your
 
 ## Use
 
-`tabclip on`, `tabclip off`, or `tabclip` to see whether it is on.
+`tabclip on`, `tabclip off`, or `tabclip` to see whether it is on. If the device drops off, the bridge waits and reconnects. If it stays on "waiting for the tablet" with the cable in, run `adb kill-server`: after a dropped connection, adb sometimes stops seeing the device until it restarts.
 
 ## Privacy
 
-Text you copy on the Mac lands in the device clipboard, where any Android app can read it. Items that password managers mark as concealed or transient are skipped. Only a device on USB is used (`adb -d`), never one on Wi-Fi.
+While tabclip is on, every text copy goes across: from the Mac into the device clipboard, where any Android app can read it, and from the device to the Mac. Items that password managers mark as concealed or transient are skipped. Only a device on USB is used (`adb -d`), never one on Wi-Fi.
