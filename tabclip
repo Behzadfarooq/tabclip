@@ -1,0 +1,19 @@
+#!/bin/zsh
+# tabclip on | off: share the clipboard between this Mac and the Android tablet on the USB cable.
+# The bridge lives beside this script in ~/.local/share/tabclip (bridge.swift has the details); its log's last line is its state.
+d=~/.local/share/tabclip; p=$d/pid
+running() { [[ -f $p && $(ps -p $(<$p) -o comm= 2>/dev/null) == $d/bridge ]] }
+state() { tail -1 $d/log 2>/dev/null }
+case $1 in
+  on)  if running; then echo "tabclip is already on, $(state)"
+       else nohup $d/bridge >$d/log 2>&1 &!
+            echo $! >$p
+            for i in {1..20}; do [[ $(state) == connected ]] && break; sleep 0.5; done
+            echo "tabclip on, $(state)"; fi ;;
+  off) if running; then kill $(<$p)
+            for i in {1..20}; do running || break; sleep 0.25; done
+            running && echo "tabclip did not stop (pid $(<$p))" || echo "tabclip off"
+       else echo "tabclip is already off"; fi
+       running || rm -f $p ;;
+  *)   running && echo "tabclip is on, $(state)" || echo "tabclip is off"; echo "use: tabclip on | tabclip off" ;;
+esac
