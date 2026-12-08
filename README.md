@@ -29,15 +29,17 @@ swiftc -O -swift-version 5 -o bridge bridge.swift
 ln -s ~/.local/share/tabclip/tabclip ~/.local/bin/tabclip   # any folder on your PATH
 ```
 
-For Wi-Fi, pair once. On the device, open Developer options and tap the words **Wireless debugging** (not just its switch), allow the network, then tap **Pair device with pairing code**. On the Mac, run this and type the 6-digit code it asks for:
+For Wi-Fi, pair once. On the device, open Developer options and tap the words **Wireless debugging** (not just its switch), allow the network, then tap **Pair device with pairing code**. On the Mac, run this; check that the address it prints matches the one under the code on the device's screen, then type the 6-digit code:
 
 ```bash
-A=~/Library/Android/sdk/platform-tools/adb; until P=$(ADB_MDNS_OPENSCREEN=0 $A mdns services | awk '/_adb-tls-pairing/ {print $NF; exit}'); [ -n "$P" ]; do sleep 1; done; $A pair "$P"
+A=~/Library/Android/sdk/platform-tools/adb; until P=$(ADB_MDNS_OPENSCREEN=0 $A mdns services | awk '/_adb-tls-pairing/ {print $NF; exit}'); [ -n "$P" ]; do sleep 1; done; echo "pairing with $P"; $A pair "$P"
 ```
 
 ## Use
 
-`tabclip on`, `tabclip off`, or `tabclip` to see whether it is on and whether it is connected over USB or Wi-Fi. If the device drops off, the bridge waits and reconnects, over whichever way is there. If it stays on "waiting for the tablet" with the cable in, run `adb kill-server`: after a dropped connection, adb sometimes stops seeing the device until it restarts (sometimes twice).
+`tabclip on`, `tabclip off`, or `tabclip` to see whether it is on and whether it is connected over USB or Wi-Fi. If the device drops off, the bridge waits and reconnects, over whichever way is there; on Wi-Fi it checks every 3 seconds for the cable and moves to it once plugged in.
+
+It uses one device only: the first one it connects to, whose serial number it saves in `serial` in this folder. Other Android devices on the cable or the network are ignored. To use a different device, delete or edit that file. If it stays on "waiting for the tablet" with the cable in, run `adb kill-server`: after a dropped connection, adb sometimes stops seeing the device until it restarts (sometimes twice).
 
 Over Wi-Fi:
 - tabclip starts adb with `ADB_MDNS_OPENSCREEN=0`, macOS's own network discovery, because adb's built-in one did not see the device here. If another tool started adb first without it, Wi-Fi may stay on "waiting"; `adb kill-server` and `tabclip on` again fixes it.
@@ -46,4 +48,4 @@ Over Wi-Fi:
 
 ## Privacy
 
-While tabclip is on, every text copy goes across: from the Mac into the device clipboard, where any Android app can read it, and from the device to the Mac. Items that password managers mark as concealed or transient are skipped. Over Wi-Fi the connection is Android's Wireless debugging, which is encrypted and accepts only paired computers; while it is on, any computer you have paired on that network can reach the device.
+While tabclip is on, every text copy goes across: from the Mac into the device clipboard, where any Android app can read it, and from the device to the Mac. Items that password managers mark as concealed or transient are skipped. Over Wi-Fi the connection is Android's Wireless debugging, which is encrypted and accepts only paired computers; while it is on, any computer you have paired on that network can reach the device. `tabclip off` stops the sharing but leaves Wireless debugging on. To close that access, turn off **Wireless debugging** in Developer options; to remove this Mac, open its page, tap the Mac under **Paired devices**, and choose **Forget**. **Revoke USB debugging authorizations** in Developer options removes every computer at once.

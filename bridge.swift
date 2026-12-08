@@ -10,6 +10,7 @@ let dir = home + "/.local/share/tabclip"
 let adb = ProcessInfo.processInfo.environment["ADB"] ?? home + "/Library/Android/sdk/platform-tools/adb"
 // adb's built-in network discovery misses the tablet on this Mac; with this it uses macOS's own (Bonjour) instead
 let adbEnv = ProcessInfo.processInfo.environment.merging(["ADB_MDNS_OPENSCREEN": "0"]) { $1 }
+let pinFile = dir + "/serial"   // the one tablet tabclip uses: saved at the first connection; edit or delete it to change tablets
 let jar = "/data/local/tmp/tabclip-server.jar"   // pushed for each connection, deleted once the helper has loaded it
 let pb = NSPasteboard.general
 let secret: Set<NSPasteboard.PasteboardType> = [.init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType")]
@@ -112,8 +113,9 @@ func checkMac() {
 // The tablet to use: one on the USB cable first, else one paired for Wi-Fi (Android's Wireless debugging), which adb
 // finds and connects to by itself once paired.
 func pickTablet() -> (args: [String], way: String)? {
+    let pin = (try? String(contentsOfFile: pinFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let lines = adbRun(["devices", "-l"]).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
-    let ready = lines.filter { $0.count > 1 && $0[1] == "device" }
+    let ready = lines.filter { $0.count > 1 && $0[1] == "device" && (pin.isEmpty || $0[0] == pin || $0[0].hasPrefix("adb-" + pin + "-")) }
     if let usb = ready.first(where: { $0.contains { $0.hasPrefix("usb:") } }) { return (["-s", usb[0]], "USB") }
     if let wifi = ready.first(where: { $0[0].contains("_adb-tls-connect") }) { return (["-s", wifi[0]], "Wi-Fi") }
     return nil
@@ -146,7 +148,18 @@ func session() {
     }
     adbRun(["shell", "rm", "-f", jar])
     DispatchQueue.main.sync { sock = fd }
-    if fd >= 0 { log("connected over " + way) }
+    if fd >= 0 {
+        log("connected over " + way)
+        if !FileManager.default.fileExists(atPath: pinFile) {
+            try? adbRun(["shell", "getprop", "ro.serialno"]).write(toFile: pinFile, atomically: true, encoding: .utf8)
+        }
+    }
+    if fd >= 0 && way == "Wi-Fi" {
+        Thread {   // a cable plugged in later wins: end this Wi-Fi connection, and the next one uses USB
+            while DispatchQueue.main.sync(execute: { sock }) == fd, pickTablet()?.way != "USB" { sleep(3) }
+            if DispatchQueue.main.sync(execute: { sock }) == fd { shutdown(fd, SHUT_RDWR) }
+        }.start()
+    }
     loop: while fd >= 0, let type = readFully(fd, 1)?.first {
         switch type {
         case 0:   // CLIPBOARD: length, text

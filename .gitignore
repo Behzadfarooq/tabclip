@@ -2,3 +2,4 @@ bridge
 log
 pid
 scrcpy-server
+serial
