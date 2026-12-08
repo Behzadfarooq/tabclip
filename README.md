@@ -1,6 +1,6 @@
 # tabclip
 
-Shares the clipboard between a Mac and an Android phone or tablet on a USB cable, as text, both ways. `tabclip on` starts it, `tabclip off` stops it, and nothing runs in between.
+Shares the clipboard between a Mac and an Android phone or tablet, as text, both ways: over the USB cable when it is plugged in, otherwise over Wi-Fi. `tabclip on` starts it, `tabclip off` stops it, and nothing runs in between.
 
 A small Swift program ([bridge.swift](bridge.swift)) starts the scrcpy server on the device over adb with video and audio off, and uses only its clipboard messages:
 
@@ -14,6 +14,7 @@ No app is installed on the device, and the server file is deleted from it once c
 - macOS with the Xcode command line tools (`swiftc`)
 - adb (Android platform-tools); the default path is `~/Library/Android/sdk/platform-tools/adb`, or set `ADB`
 - USB debugging turned on in the device's developer options
+- For Wi-Fi (Android 11 or later, on the same network as the Mac): Wireless debugging turned on, and this Mac paired once (below)
 - `scrcpy-server` exactly v5.0.1 from [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0), downloaded below, not included here; the bridge asks for that version and the server refuses any other
 - This folder at `~/.local/share/tabclip`: the script and the bridge both use that path
 
@@ -28,10 +29,21 @@ swiftc -O -swift-version 5 -o bridge bridge.swift
 ln -s ~/.local/share/tabclip/tabclip ~/.local/bin/tabclip   # any folder on your PATH
 ```
 
+For Wi-Fi, pair once. On the device, open Developer options and tap the words **Wireless debugging** (not just its switch), allow the network, then tap **Pair device with pairing code**. On the Mac, run this and type the 6-digit code it asks for:
+
+```bash
+A=~/Library/Android/sdk/platform-tools/adb; until P=$(ADB_MDNS_OPENSCREEN=0 $A mdns services | awk '/_adb-tls-pairing/ {print $NF; exit}'); [ -n "$P" ]; do sleep 1; done; $A pair "$P"
+```
+
 ## Use
 
-`tabclip on`, `tabclip off`, or `tabclip` to see whether it is on. If the device drops off, the bridge waits and reconnects. If it stays on "waiting for the tablet" with the cable in, run `adb kill-server`: after a dropped connection, adb sometimes stops seeing the device until it restarts.
+`tabclip on`, `tabclip off`, or `tabclip` to see whether it is on and whether it is connected over USB or Wi-Fi. If the device drops off, the bridge waits and reconnects, over whichever way is there. If it stays on "waiting for the tablet" with the cable in, run `adb kill-server`: after a dropped connection, adb sometimes stops seeing the device until it restarts (sometimes twice).
+
+Over Wi-Fi:
+- tabclip starts adb with `ADB_MDNS_OPENSCREEN=0`, macOS's own network discovery, because adb's built-in one did not see the device here. If another tool started adb first without it, Wi-Fi may stay on "waiting"; `adb kill-server` and `tabclip on` again fixes it.
+- Android turns Wireless debugging off after a restart and when the device moves to another Wi-Fi network; turn it back on (the pairing stays).
+- With the device unplugged and its screen off, Android's power saving can drop the connection; it comes back when the device wakes.
 
 ## Privacy
 
-While tabclip is on, every text copy goes across: from the Mac into the device clipboard, where any Android app can read it, and from the device to the Mac. Items that password managers mark as concealed or transient are skipped. Only a device on USB is used (`adb -d`), never one on Wi-Fi.
+While tabclip is on, every text copy goes across: from the Mac into the device clipboard, where any Android app can read it, and from the device to the Mac. Items that password managers mark as concealed or transient are skipped. Over Wi-Fi the connection is Android's Wireless debugging, which is encrypted and accepts only paired computers; while it is on, any computer you have paired on that network can reach the device.

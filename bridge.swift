@@ -1,4 +1,4 @@
-// tabclip bridge: keeps this Mac's clipboard and the Android tablet's clipboard the same, over the USB cable.
+// tabclip bridge: keeps this Mac's clipboard and the Android tablet's clipboard the same, over the USB cable or Wi-Fi.
 // It runs scrcpy's own helper on the tablet (video and audio off, clipboard control on), so nothing is installed there.
 // Started and stopped by ~/.local/bin/tabclip. Text only. Mac copies that apps mark as passwords (concealed or
 // transient) are not sent; Android gives the helper no such mark, so everything copied on the tablet comes across.
@@ -8,6 +8,8 @@ import AppKit
 let home = NSHomeDirectory()
 let dir = home + "/.local/share/tabclip"
 let adb = ProcessInfo.processInfo.environment["ADB"] ?? home + "/Library/Android/sdk/platform-tools/adb"
+// adb's built-in network discovery misses the tablet on this Mac; with this it uses macOS's own (Bonjour) instead
+let adbEnv = ProcessInfo.processInfo.environment.merging(["ADB_MDNS_OPENSCREEN": "0"]) { $1 }
 let jar = "/data/local/tmp/tabclip-server.jar"   // pushed for each connection, deleted once the helper has loaded it
 let pb = NSPasteboard.general
 let secret: Set<NSPasteboard.PasteboardType> = [.init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType")]
@@ -18,12 +20,14 @@ var last = ""          // the text both sides hold, so a change is not sent back
 var seen = pb.changeCount
 var server: Process?
 var port = ""
+var target = ["-d"]    // which tablet adb talks to: the one on the cable, else the one paired for Wi-Fi
 
 @discardableResult
 func adbRun(_ args: [String]) -> String {
     let p = Process(), out = Pipe()
     p.executableURL = URL(fileURLWithPath: adb)
-    p.arguments = ["-d"] + args   // -d: the device on USB only, never one on Wi-Fi
+    p.environment = adbEnv
+    p.arguments = target + args
     p.standardOutput = out
     p.standardError = FileHandle.nullDevice
     guard (try? p.run()) != nil else { return "" }
@@ -105,15 +109,30 @@ func checkMac() {
     writeAll(sock, head + data)
 }
 
-// One connection: wait for the tablet, start the helper, read its clipboard changes until the cable or the helper goes away.
+// The tablet to use: one on the USB cable first, else one paired for Wi-Fi (Android's Wireless debugging), which adb
+// finds and connects to by itself once paired.
+func pickTablet() -> (args: [String], way: String)? {
+    let lines = adbRun(["devices", "-l"]).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
+    let ready = lines.filter { $0.count > 1 && $0[1] == "device" }
+    if let usb = ready.first(where: { $0.contains { $0.hasPrefix("usb:") } }) { return (["-s", usb[0]], "USB") }
+    if let wifi = ready.first(where: { $0[0].contains("_adb-tls-connect") }) { return (["-s", wifi[0]], "Wi-Fi") }
+    return nil
+}
+
+// One connection: wait for the tablet, start the helper, read its clipboard changes until the tablet or the helper goes away.
 func session() {
     log("waiting for the tablet")
-    adbRun(["wait-for-device"])
+    target = []
+    var way = ""
+    while target.isEmpty {
+        if let t = pickTablet() { target = t.args; way = t.way } else { sleep(2) }
+    }
     let scid = String(format: "%08x", UInt32.random(in: 1..<0x7fff_ffff))
     adbRun(["push", dir + "/scrcpy-server", jar])
     let s = Process()
     s.executableURL = URL(fileURLWithPath: adb)
-    s.arguments = ["-d", "shell", "CLASSPATH=" + jar, "app_process", "/", "com.genymobile.scrcpy.Server", "5.0.1", "scid=" + scid,
+    s.environment = adbEnv
+    s.arguments = target + ["shell", "CLASSPATH=" + jar, "app_process", "/", "com.genymobile.scrcpy.Server", "5.0.1", "scid=" + scid,
                    "log_level=warn", "tunnel_forward=true", "video=false", "audio=false", "control=true",
                    "power_on=false", "send_device_meta=false", "cleanup=false"]   // no clean-up process: nothing is changed to undo
     try? s.run()
@@ -127,7 +146,7 @@ func session() {
     }
     adbRun(["shell", "rm", "-f", jar])
     DispatchQueue.main.sync { sock = fd }
-    if fd >= 0 { log("connected") }
+    if fd >= 0 { log("connected over " + way) }
     loop: while fd >= 0, let type = readFully(fd, 1)?.first {
         switch type {
         case 0:   // CLIPBOARD: length, text
