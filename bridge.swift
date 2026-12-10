@@ -24,11 +24,14 @@ var port = ""
 var target = ["-d"]    // which tablet adb talks to: the one on the cable, else the one paired for Wi-Fi
 
 @discardableResult
-func adbRun(_ args: [String]) -> String {
+func adbRun(_ args: [String]) -> String { run(adb, target + args) }
+
+@discardableResult
+func run(_ path: String, _ args: [String]) -> String {
     let p = Process(), out = Pipe()
-    p.executableURL = URL(fileURLWithPath: adb)
+    p.executableURL = URL(fileURLWithPath: path)
     p.environment = adbEnv
-    p.arguments = target + args
+    p.arguments = args
     p.standardOutput = out
     p.standardError = FileHandle.nullDevice
     guard (try? p.run()) != nil else { return "" }
@@ -112,8 +115,10 @@ func checkMac() {
 
 // The tablet to use: one on the USB cable first, else one paired for Wi-Fi (Android's Wireless debugging), which adb
 // finds and connects to by itself once paired.
+func pinned() -> String { (try? String(contentsOfFile: pinFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+
 func pickTablet() -> (args: [String], way: String)? {
-    let pin = (try? String(contentsOfFile: pinFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let pin = pinned()
     let lines = adbRun(["devices", "-l"]).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
     let ready = lines.filter { $0.count > 1 && $0[1] == "device" && (pin.isEmpty || $0[0] == pin || $0[0].hasPrefix("adb-" + pin + "-")) }
     if let usb = ready.first(where: { $0.contains { $0.hasPrefix("usb:") } }) { return (["-s", usb[0]], "USB") }
@@ -125,9 +130,17 @@ func pickTablet() -> (args: [String], way: String)? {
 func session() {
     log("waiting for the tablet")
     target = []
-    var way = ""
+    var way = "", tries = 0
     while target.isEmpty {
-        if let t = pickTablet() { target = t.args; way = t.way } else { sleep(2) }
+        if let t = pickTablet() { target = t.args; way = t.way; break }
+        tries += 1
+        // macOS sees the tablet on the cable but adb's server has lost it (it does after a USB drop); only a fresh server finds it again
+        let pin = pinned()
+        if tries % 5 == 0, !pin.isEmpty, run("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w0"]).contains("\"USB Serial Number\" = \"\(pin)\"") {
+            log("the tablet is on the cable but adb lost it, restarting adb")
+            adbRun(["kill-server"])
+        }
+        sleep(2)
     }
     let scid = String(format: "%08x", UInt32.random(in: 1..<0x7fff_ffff))
     adbRun(["push", dir + "/scrcpy-server", jar])

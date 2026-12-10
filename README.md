@@ -39,7 +39,7 @@ A=~/Library/Android/sdk/platform-tools/adb; until P=$(ADB_MDNS_OPENSCREEN=0 $A m
 
 `tabclip on`, `tabclip off`, or `tabclip` to see whether it is on and whether it is connected over USB or Wi-Fi. If the device drops off, the bridge waits and reconnects, over whichever way is there; on Wi-Fi it checks every 3 seconds for the cable and moves to it once plugged in.
 
-It uses one device only: the first one it connects to, whose serial number it saves in `serial` in this folder. Other Android devices on the cable or the network are ignored. To use a different device, delete or edit that file. If it stays on "waiting for the tablet" with the cable in, run `adb kill-server`: after a dropped connection, adb sometimes stops seeing the device until it restarts (sometimes twice).
+It uses one device only: the first one it connects to, whose serial number it saves in `serial` in this folder. Other Android devices on the cable or the network are ignored. To use a different device, delete or edit that file. After a dropped connection, adb sometimes stops seeing the device on the cable until its server restarts. When macOS sees the device on the cable for about 10 seconds but adb does not, the bridge restarts adb by itself, which also ends any other tool's adb connections.
 
 Over Wi-Fi:
 - tabclip starts adb with `ADB_MDNS_OPENSCREEN=0`, macOS's own network discovery, because adb's built-in one did not see the device here. If another tool started adb first without it, Wi-Fi may stay on "waiting"; `adb kill-server` and `tabclip on` again fixes it.
